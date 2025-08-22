@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data:; font-src 'self' https://cdnjs.cloudflare.com; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';">
+    <meta http-equiv="X-Content-Type-Options" content="nosniff">
+    <meta http-equiv="X-Frame-Options" content="DENY">
+    <meta http-equiv="X-XSS-Protection" content="1; mode=block">
+    <title>TaskApp - Gestión de Tareas</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body>
+    <div id="app">
+        <div class="container">
+            <header class="app-header">
+                <h1><i class="fas fa-tasks"></i> TaskApp</h1>
+                <p class="subtitle">Gestiona tus tareas de manera eficiente</p>
+            </header>
+
+            <div class="task-input-section">
+                <div class="input-group">
+                    <input 
+                        type="text" 
+                        v-model="newTask.title" 
+                        @keyup.enter="addTask"
+                        placeholder="¿Qué necesitas hacer?"
+                        class="task-input"
+                    >
+                    <div class="inline-controls">
+                        <input 
+                            type="date" 
+                            v-model="newTask.dueDate" 
+                            class="date-input"
+                            title="Fecha de entrega (opcional)"
+                        >
+                        <select v-model="newTask.priority" class="priority-select">
+                            <option value="low">Baja</option>
+                            <option value="medium">Media</option>
+                            <option value="high">Alta</option>
+                        </select>
+                        <button @click="addTask" class="add-btn">
+                            <i class="fas fa-plus"></i>
+                        </button>
+                    </div>
+                    <textarea 
+                        v-model="newTask.description" 
+                        placeholder="Descripción de la tarea (opcional)"
+                        class="description-input"
+                        rows="3"
+                    ></textarea>
+                </div>
+            </div>
+
+            <div class="filters">
+                <button 
+                    @click="currentFilter = 'all'"
+                    :class="{active: currentFilter === 'all'}"
+                    class="filter-btn"
+                >
+                    Todas ({{ tasks.length }})
+                </button>
+                <button 
+                    @click="currentFilter = 'pending'"
+                    :class="{active: currentFilter === 'pending'}"
+                    class="filter-btn"
+                >
+                    Pendientes ({{ pendingTasks.length }})
+                </button>
+                <button 
+                    @click="currentFilter = 'completed'"
+                    :class="{active: currentFilter === 'completed'}"
+                    class="filter-btn"
+                >
+                    Completadas ({{ completedTasks.length }})
+                </button>
+                <button 
+                    @click="currentFilter = 'due-soon'"
+                    :class="{active: currentFilter === 'due-soon'}"
+                    class="filter-btn due-soon-filter"
+                >
+                    <i class="fas fa-clock"></i>
+                    Próximas a vencer ({{ dueSoonTasks.length + overdueTasks.length }})
+                </button>
+            </div>
+
+            <div class="tasks-container">
+                <transition-group name="task" tag="div" class="task-list">
+                    <div 
+                        v-for="task in filteredTasks" 
+                        :key="task.id"
+                        :class="['task-item', task.priority, {completed: task.completed, 'overdue': isTaskOverdue(task), 'due-soon': isTaskDueSoon(task)}]"
+                    >
+                        <div class="task-content">
+                            <input 
+                                type="checkbox" 
+                                v-model="task.completed"
+                                @change="updateTask(task)"
+                                class="task-checkbox"
+                            >
+                            <div class="task-info">
+                                <div v-if="!task.editing">
+                                    <span 
+                                        @dblclick="startEdit(task)"
+                                        :class="{completed: task.completed}"
+                                        class="task-title"
+                                    >
+                                        {{ task.title }}
+                                    </span>
+                                    <p v-if="task.description" class="task-description" :class="{completed: task.completed}">
+                                        {{ task.description }}
+                                    </p>
+                                </div>
+                                <div v-else class="task-edit-form">
+                                     <input 
+                                         v-model="task.title"
+                                         @keyup.esc="cancelEdit(task)"
+                                         class="task-edit-input"
+                                         ref="editInput"
+                                         placeholder="Título de la tarea"
+                                     >
+                                     <textarea 
+                                          v-model="task.description"
+                                          @keyup.esc="cancelEdit(task)"
+                                          class="task-edit-description"
+                                          placeholder="Descripción (opcional)"
+                                          rows="2"
+                                      ></textarea>
+                                      <div class="edit-buttons">
+                                          <button @click="finishEdit(task)" class="save-btn">
+                                              <i class="fas fa-check"></i> Guardar
+                                          </button>
+                                          <button @click="cancelEdit(task)" class="cancel-btn">
+                                              <i class="fas fa-times"></i> Cancelar
+                                          </button>
+                                      </div>
+                                 </div>
+                                <div class="task-meta">
+                                    <span class="priority-badge" :class="task.priority">
+                                        {{ getPriorityText(task.priority) }}
+                                    </span>
+                                    <span v-if="task.dueDate" class="due-date" :class="{overdue: isTaskOverdue(task), 'due-soon': isTaskDueSoon(task)}">
+                                        <i class="fas fa-calendar-alt"></i>
+                                        {{ formatDueDate(task.dueDate) }}
+                                    </span>
+                                    <span class="task-date">
+                                        {{ formatDate(task.createdAt) }}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="task-actions">
+                            <button @click="startEdit(task)" class="edit-btn" title="Editar">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button @click="deleteTask(task.id)" class="delete-btn" title="Eliminar">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                </transition-group>
+
+                <div v-if="filteredTasks.length === 0" class="empty-state">
+                    <i class="fas fa-clipboard-list"></i>
+                    <p v-if="currentFilter === 'all'">No tienes tareas aún. ¡Agrega una nueva!</p>
+                    <p v-else-if="currentFilter === 'pending'">¡Excelente! No tienes tareas pendientes.</p>
+                    <p v-else>No tienes tareas completadas aún.</p>
+                </div>
+            </div>
+
+            <div class="stats" v-if="tasks.length > 0">
+                <div class="stat-item">
+                    <span class="stat-number">{{ completedTasks.length }}</span>
+                    <span class="stat-label">Completadas</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-number">{{ pendingTasks.length }}</span>
+                    <span class="stat-label">Pendientes</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-number">{{ completionPercentage }}%</span>
+                    <span class="stat-label">Progreso</span>
+                </div>
+            </div>
+
+            <div class="actions-section" v-if="tasks.length > 0">
+                <button @click="clearAllTasks" class="clear-all-btn" title="Borrar todas las tareas">
+                    <i class="fas fa-trash-alt"></i>
+                    Borrar Todas las Tareas
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
